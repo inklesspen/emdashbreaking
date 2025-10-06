@@ -1,0 +1,179 @@
+% \iffalse meta-comment
+%
+% Copyright (C) 2025 by Rose Davidson <rose@metaclassical.com>
+% ---------------------------------------------------------------------------
+% This work may be distributed and/or modified under the
+% conditions of the LaTeX Project Public License, either version 1.3
+% of this license or (at your option) any later version.
+% The latest version of this license is in
+%   http://www.latex-project.org/lppl.txt
+% and version 1.3 or later is part of all distributions of LaTeX
+% version 2005/12/01 or later.
+%
+% This work has the LPPL maintenance status `maintained'.
+%
+% The Current Maintainer of this work is Rose Davidson.
+%
+% This work consists of the files emdashbreaking.dtx and emdashbreaking.ins
+% and the derived files emdashbreaking.sty and emdashbreaking.lua.
+%
+% \fi
+%
+% \iffalse
+%<*driver>
+\ProvidesFile{emdashbreaking.dtx}
+%</driver>
+%<package>\NeedsTeXFormat{LaTeX2e}
+%<package>\ProvidesPackage{emdashbreaking}
+%<*package>
+    [2025/06/08 0.1.0 Allow a line break immediately following an emdash, except at the start or end of dialogue.]
+%</package>
+%
+%<*driver>
+\documentclass{ltxdoc}
+\usepackage{emdashbreaking}[2025/06/08]
+\EnableCrossrefs
+\CodelineIndex
+\RecordChanges
+\begin{document}
+  \DocInput{emdashbreaking.dtx}
+  \PrintChanges
+\end{document}
+%</driver>
+% \fi
+%
+% \CheckSum{3}
+%
+% \CharacterTable
+%  {Upper-case    \A\B\C\D\E\F\G\H\I\J\K\L\M\N\O\P\Q\R\S\T\U\V\W\X\Y\Z
+%   Lower-case    \a\b\c\d\e\f\g\h\i\j\k\l\m\n\o\p\q\r\s\t\u\v\w\x\y\z
+%   Digits        \0\1\2\3\4\5\6\7\8\9
+%   Exclamation   \!     Double quote  \"     Hash (number) \#
+%   Dollar        \$     Percent       \%     Ampersand     \&
+%   Acute accent  \'     Left paren    \(     Right paren   \)
+%   Asterisk      \*     Plus          \+     Comma         \,
+%   Minus         \-     Point         \.     Solidus       \/
+%   Colon         \:     Semicolon     \;     Less than     \<
+%   Equals        \=     Greater than  \>     Question mark \?
+%   Commercial at \@     Left bracket  \[     Backslash     \\
+%   Right bracket \]     Circumflex    \^     Underscore    \_
+%   Grave accent  \`     Left brace    \{     Vertical bar  \|
+%   Right brace   \}     Tilde         \~}
+%
+%
+% \changes{0.1.0}{2025/06/08}{Initial version.}
+%
+% \DoNotIndex{\newcommand,\newenvironment}
+%
+% \providecommand*{\url}{\texttt}
+% \GetFileInfo{emdashbreaking.dtx}
+% \title{The \textsf{emdashbreaking} package}
+% \author{Rose Davidson \\ \url{rose@metaclassical.com}}
+% \date{\fileversion~from \filedate}
+%
+% \maketitle
+%
+% \section{Introduction}
+%
+% The dash is used for a variety of purposes in English prose. It can denote interpolations, interrupted dialogue, and even summations.
+% Depending on regional or house style, a dash may be rendered as an en-dash or an em-dash, with or without spaces.
+% 
+% In \TeX, fonts generally provide a ligature which displays |--| as an en-dash and |---| as an em-dash; this is a legacy of the
+% pre-Unicode origins of \TeX. Modern fonts can be made to provide these ligatures with the help of the |fontspec| package
+% and the |Ligatures=TeX| font feature. However, it's increasingly common to instead use the Unicode characters for en and em-dashes:
+% U+2013 and U+2014.
+% 
+% The |---| ligature has special handling to adjust line-breaking penalties so as to allow breaking a line immediately following an
+% em-dash. However, the Unicode — character has no such special handling and treats an unspaced em-dash as part of the two words it
+% joins\cite{se-linebreaks}. This can lead to awkward line breaking when a good line break would fall after the dash.
+%
+% This package uses Lua\LaTeX's node-processing callback |pre_linebreak_filter| to add the equivalent of |\allowbreak| immediately
+% after a U+2014 character, unless the em-dash was immediately preceded by an opening quotation mark, or immediately followed by a
+% closing quotation mark.
+% 
+% \section{Usage}
+%
+% Simply add |\usepackage{emdashbreaking}| to the preamble of your document. There are currently no configuration options; however,
+% in the future it may be possible to customize the penalty inserted after em-dash characters, or turn the callback on or off for
+% specific regions of the document.
+%
+%\begin{thebibliography}{9}
+% \bibitem{se-linebreaks}
+%   \TeX\ Stack Overflow, \emph{lualatex and line breaks after em-dashes}\\
+%   (\url{https://tex.stackexchange.com/questions/62800/lualatex-and-line-breaks-after-em-dashes})
+%\end{thebibliography}
+% 
+
+%
+% \StopEventually{}
+%
+% \section{Implementation}
+%
+% \iffalse
+%<*package>
+% \fi
+%
+%    \begin{macrocode}
+\RequirePackage{iftex}
+\RequireLuaTeX
+\RequirePackage{luatexbase}
+\RequireLuaModule{emdashbreaking}
+%    \end{macrocode}
+
+%
+% \iffalse
+%</package>
+% \fi
+%
+%
+% \iffalse
+%<*lua>
+% \fi
+%
+%    \begin{macrocode}
+local emdash = 0x2014           -- —
+local leftdoublequote = 0x201C  -- “
+local rightdoublequote = 0x201D -- ”
+local leftsinglequote = 0x2018  -- ‘
+local rightsinglequote = 0x2019 -- ’
+local penalty_id = node.id("penalty")
+local glyph_id = node.id("glyph")
+local kern_id = node.id("kern")
+local function should_insert_penalty(n)
+    local n_next = n.next
+    -- if the next node is a closing quote, do not insert the 0 penalty. we skip over kern nodes.
+    if n_next and n_next.id == kern_id then
+        n_next = n_next.next
+    end
+    if n_next and n_next.id == glyph_id and (n_next.char == rightdoublequote or n_next.char == rightsinglequote) then
+        return false
+    end
+    -- if the prev node is an opening quote, do not insert the 0 penalty. we skip over kern nodes.
+    local n_prev = n.prev
+    if n_prev and n_prev.id == kern_id then
+        n_prev = n_prev.prev
+    end
+    if n_prev and n_prev.id == glyph_id and (n_prev.char == leftdoublequote or n_prev.char == leftsinglequote) then
+        return false
+    end
+    return true
+end
+local function emdash_penalties(head)
+    for n, char, font in node.traverse_glyph(head) do
+        if char == emdash and should_insert_penalty(n) then
+            local penalty = node.new(penalty_id)
+            penalty.penalty = 0
+            node.insert_after(head, n, penalty)
+        end
+    end
+    return head
+end
+luatexbase.add_to_callback("pre_linebreak_filter", emdash_penalties, "emdash_penalties")
+%    \end{macrocode}
+%
+% \iffalse
+%</lua>
+% \fi
+%
+% \Finale
+\endinput
